@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 MIGRATIONS = {
+    "users": [("work_scope", "TEXT NOT NULL DEFAULT 'portfolio'")],
     "tasks": [("assignee_id", "INTEGER"), ("due_date", "TEXT"), ("updated_at", "TEXT"), ("notes", "TEXT")],
     "partners": [("category", "TEXT"), ("is_segment", "INTEGER DEFAULT 0"), ("priority_score", "INTEGER"),
                  ("priority", "TEXT"), ("factors", "TEXT"), ("rationale", "TEXT"), ("deal_structure", "TEXT"),
@@ -158,9 +159,9 @@ class WebStore(Store):
                                   "entity_id": str(entity_id), "detail": json.dumps(detail) if detail else None})
 
     # users ---------------------------------------------------------------
-    def create_user(self, email: str, name: str, role: str, password_hash: str) -> int:
+    def create_user(self, email: str, name: str, role: str, password_hash: str, work_scope: str = "portfolio") -> int:
         return self.insert("users", {"email": email.lower().strip(), "name": name, "role": role,
-                                     "password_hash": password_hash, "created_at": now()})
+                                     "password_hash": password_hash, "created_at": now(), "work_scope": work_scope})
 
     def user_by_email(self, email: str) -> dict | None:
         return self.one("SELECT * FROM users WHERE email=?", (email.lower().strip(),))

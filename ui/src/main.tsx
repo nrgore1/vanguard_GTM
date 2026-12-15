@@ -21,6 +21,7 @@ import Outreach from "./pages/Outreach";
 import Tripwires from "./pages/Tripwires";
 import Intros from "./pages/Intros";
 import Admin from "./pages/Admin";
+import MarketingWorkspace from "./pages/MarketingWorkspace";
 
 try { document.documentElement.dataset.theme = localStorage.getItem("vanguard.theme") ?? "dark"; } catch { /* ignore */ }
 
@@ -28,6 +29,7 @@ function Guard({ admin, children }: { admin?: boolean; children: React.ReactNode
   const { user, loading, isAdmin } = useAuth();
   if (loading) return <Spinner />;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.work_scope === "weddingos_marketing") return <MarketingWorkspace />;
   if (admin && !isAdmin) return <Navigate to="/" replace />;
   return <>{children}</>;
 }

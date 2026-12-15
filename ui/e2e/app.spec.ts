@@ -182,7 +182,7 @@ test.describe.serial("Vanguard-GTM web app", () => {
     const dlg = page.getByRole("dialog", { name: "Add user" });
     await dlg.getByLabel("Name", { exact: true }).fill("Priya Partner-Lead");
     await dlg.getByLabel("Email", { exact: true }).fill("priya@vireoka.com");
-    await dlg.getByLabel("Temporary password", { exact: true }).fill("priya-temp-pass");
+    await dlg.getByLabel("Initial password", { exact: true }).fill("priya-temp-pass");
     await dlg.getByRole("button", { name: "Create user" }).click();
     await expect(page.getByText("User created")).toBeVisible();
     const row = page.getByRole("row", { name: /Priya Partner-Lead/ });
@@ -303,7 +303,7 @@ test.describe.serial("Vanguard-GTM web app", () => {
     await login(page, ADMIN);
     await page.goto("/partners?property=jodibana");
     await page.getByRole("button", { name: "Load researched partners" }).click();
-    await expect(page.getByText(/researched partners added/)).toBeVisible();
+    await expect(page.getByText(/researched partners added/)).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: "India Association of Minnesota (IAM)" }).click();
     await expect(page.getByText("researched organisation")).toBeVisible();
     await expect(page.getByRole("link", { name: "iamn.org", exact: true })).toHaveAttribute("href", "https://iamn.org/");

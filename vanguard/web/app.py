@@ -59,7 +59,7 @@ def valid_property(pid: str) -> str:
 
 
 # ------------------------------------------------------------------ auth
-def current_user(authorization: str = Header(default="")) -> dict:
+def signed_in_user(authorization: str = Header(default="")) -> dict:
     token = authorization.removeprefix("Bearer ").strip()
     data = read_token(token) if token else None
     if not data:
@@ -67,7 +67,13 @@ def current_user(authorization: str = Header(default="")) -> dict:
     u = store().user(int(data["sub"]))
     if not u or not u["active"]:
         raise HTTPException(401, "account disabled")
-    return {k: u[k] for k in ("id", "email", "name", "role")}
+    return {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}
+
+
+def current_user(u: dict = Depends(signed_in_user)) -> dict:
+    if u["work_scope"] != "portfolio":
+        raise HTTPException(403, "use your assigned marketing workspace")
+    return u
 
 
 def admin_user(u: dict = Depends(current_user)) -> dict:
@@ -92,6 +98,7 @@ class UserIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: Literal["admin", "user"] = "user"
     password: str = Field(min_length=10)
+    work_scope: Literal["portfolio", "weddingos_marketing"] = "portfolio"
 
 
 class UserPatch(BaseModel):
@@ -348,17 +355,17 @@ def login(body: Login, request: Request):
     s.update("users", "id", u["id"], {"last_login": now()})
     s.audit(u["id"], "login", "user", u["id"])
     return {"token": make_token(u["id"], u["role"]),
-            "user": {k: u[k] for k in ("id", "email", "name", "role")}}
+            "user": {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}}
 
 
 @api.get("/me")
-def me(u: dict = Depends(current_user)):
+def me(u: dict = Depends(signed_in_user)):
     return u
 
 
 @api.get("/users")
 def list_users(u: dict = Depends(current_user)):
-    cols = "id, email, name, role, active, created_at, last_login" if u["role"] == "admin" else "id, name, role"
+    cols = "id, email, name, role, active, created_at, last_login, work_scope" if u["role"] == "admin" else "id, name, role"
     return store().q(f"SELECT {cols} FROM users ORDER BY role, name")
 
 
@@ -367,16 +374,21 @@ def create_user(body: UserIn, a: dict = Depends(admin_user)):
     s = store()
     if s.user_by_email(body.email):
         raise HTTPException(409, "email already registered")
-    uid = s.create_user(body.email, body.name, body.role, hash_password(body.password))
-    s.audit(a["id"], "create", "user", uid, {"email": body.email, "role": body.role})
+    if body.work_scope != "portfolio" and body.role != "user":
+        raise HTTPException(422, "scoped workspace seats must be team members")
+    uid = s.create_user(body.email, body.name, body.role, hash_password(body.password), body.work_scope)
+    s.audit(a["id"], "create", "user", uid, {"email": body.email, "role": body.role, "work_scope": body.work_scope})
     return {"id": uid}
 
 
 @api.patch("/users/{uid}")
 def patch_user(uid: int, body: UserPatch, a: dict = Depends(admin_user)):
     s = store()
-    if not s.user(uid):
+    target = s.user(uid)
+    if not target:
         raise HTTPException(404)
+    if target["work_scope"] != "portfolio" and body.role not in (None, "user"):
+        raise HTTPException(422, "scoped workspace seats cannot be promoted")
     if uid == a["id"] and (body.role == "user" or body.active is False):
         raise HTTPException(409, "you can't demote or disable yourself")
     data = body.model_dump(exclude_unset=True, exclude={"password"})
@@ -1345,6 +1357,8 @@ def audit(limit: int = Query(100, le=500), a: dict = Depends(admin_user)):
 def create_app() -> FastAPI:
     app = FastAPI(title="Vanguard-GTM", version=__version__)
     app.include_router(api)
+    from .marketing import router as marketing_router
+    app.include_router(marketing_router(store, signed_in_user, ResultIn))
 
     from ..api import app as machine_app  # the bearer-token machine API
     app.mount("/machine", machine_app)

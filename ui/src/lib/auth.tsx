@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const out = () => setUser(null);
     window.addEventListener("vanguard:logout", out);
     if (!session.token) { setLoading(false); return () => window.removeEventListener("vanguard:logout", out); }
-    api.me().then(async (u) => { setUser(u); await loadShared(); }).catch(() => session.clear()).finally(() => setLoading(false));
+    api.me().then(async (u) => { setUser(u); if (u.work_scope !== "weddingos_marketing") await loadShared(); }).catch(() => session.clear()).finally(() => setLoading(false));
     return () => window.removeEventListener("vanguard:logout", out);
   }, [loadShared]);
 
@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const r = await api.login(email, password);
     session.set(r.token);
     setUser(r.user);
-    await loadShared();
+    if (r.user.work_scope !== "weddingos_marketing") await loadShared();
   };
   const logout = () => { session.clear(); setUser(null); };
   const names = Object.fromEntries(properties.map((p) => [p.id, p.name]));

@@ -154,7 +154,8 @@ function UsersTab() {
   const { user: me, refreshUsers } = useAuth();
   const { data, error, loading, reload } = useLoad(api.users);
   const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ email: "", name: "", role: "user" as Role, password: "" });
+  const emptyUser = { email: "", name: "", role: "user" as Role, password: "", work_scope: "portfolio" as "portfolio" | "weddingos_marketing" };
+  const [f, setF] = useState(emptyUser);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [del, setDel] = useState<number | null>(null);
@@ -164,7 +165,7 @@ function UsersTab() {
 
   const create = async () => {
     setBusy(true); setErr(null);
-    try { await api.createUser(f); setAdding(false); setF({ email: "", name: "", role: "user", password: "" }); done("User created"); } catch (e) { setErr(e); } finally { setBusy(false); }
+    try { await api.createUser(f); setAdding(false); setF(emptyUser); done("User created"); } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   const upd = async (id: number, b: Parameters<typeof api.updateUser>[1], msg: string) => { try { await api.updateUser(id, b); done(msg); } catch (e) { toast(String((e as Error).message), "err"); } };
 
@@ -179,8 +180,8 @@ function UsersTab() {
             <tr key={u.id} className="border-b border-line last:border-0">
               <td className="px-5 py-3 font-medium">{u.name}{u.id === me?.id && <span className="ml-1.5 text-xs text-faint">(you)</span>}</td>
               <td className="px-5 py-3 text-muted">{u.email}</td>
-              <td className="px-5 py-3"><select value={u.role} disabled={u.id === me?.id} onChange={(e) => upd(u.id, { role: e.target.value as Role }, "Role updated")} aria-label={`Role of ${u.name}`}
-                className="rounded-md border border-line bg-surface-2 px-1.5 py-1 text-xs"><option value="user">user</option><option value="admin">admin</option></select></td>
+              <td className="px-5 py-3">{u.work_scope === "weddingos_marketing" ? "WeddingOS marketing" : <select value={u.role} disabled={u.id === me?.id} onChange={(e) => upd(u.id, { role: e.target.value as Role }, "Role updated")} aria-label={`Role of ${u.name}`}
+                className="rounded-md border border-line bg-surface-2 px-1.5 py-1 text-xs"><option value="user">user</option><option value="admin">admin</option></select>}</td>
               <td className="px-5 py-3"><button disabled={u.id === me?.id} onClick={() => upd(u.id, { active: !u.active }, u.active ? "User disabled" : "User enabled")}>
                 <Badge tone={u.active ? "green" : "gray"}>{u.active ? "active" : "disabled"}</Badge></button></td>
               <td className="px-5 py-3 text-xs text-faint">{relTime(u.last_login)}</td>
@@ -196,9 +197,13 @@ function UsersTab() {
         <ErrorNote error={err} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}><option value="user">General user</option><option value="admin">Admin</option></Select></Field>
+          <Field label="Role"><Select value={f.work_scope === "weddingos_marketing" ? f.work_scope : f.role} onChange={(e) => {
+            const value = e.target.value;
+            setF({ ...f, role: value === "admin" ? "admin" : "user",
+              work_scope: value === "weddingos_marketing" ? value : "portfolio" });
+          }}><option value="user">General user</option><option value="weddingos_marketing">WeddingOS partner / marketing lead</option><option value="admin">Admin</option></Select></Field>
           <Field label="Email" className="sm:col-span-2"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-          <Field label="Temporary password" hint="At least 10 characters. Share it privately." className="sm:col-span-2"><Input type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label="Initial password" hint="At least 10 characters. Share it privately." className="sm:col-span-2"><Input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
         </div>
       </Modal>
       <Modal open={!!reset} onClose={() => setReset(null)} title={`Reset password · ${reset?.name ?? ""}`}

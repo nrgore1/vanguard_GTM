@@ -1,6 +1,12 @@
 // Typed client for the Vanguard-GTM web API (/api). Token lives in localStorage.
 export type Role = "admin" | "user";
-export interface User { id: number; email: string; name: string; role: Role }
+export interface User { id: number; email: string; name: string; role: Role; work_scope?: "portfolio" | "weddingos_marketing" }
+export interface MarketingWorkspace {
+  property_id: "weddingos"; role: string;
+  tasks: Pick<Task, "id" | "task_id" | "description" | "kpi" | "due_date" | "notes" | "status">[];
+  campaigns: Pick<Campaign, "id" | "name" | "status" | "sent" | "signups" | "conversions" | "spend_usd">[];
+  partners: Pick<Partner, "id" | "name" | "stage" | "next_step" | "next_step_date">[];
+}
 export interface Property {
   id: string; url: string; name: string; track: string; motion: string; positioning_status: string;
   task_prefix: string; positioning: string; pricing_facts: string[];
@@ -201,6 +207,11 @@ const qs = (o: Record<string, string | number | boolean | undefined>) => {
 export const api = {
   login: (email: string, password: string) => req<{ token: string; user: User }>("POST", "/auth/login", { email, password }),
   me: () => req<User>("GET", "/me"),
+  marketingWorkspace: () => req<MarketingWorkspace>("GET", "/marketing/workspace"),
+  marketingTask: (id: number, status: TaskStatus, notes: string) =>
+    req("PATCH", `/marketing/tasks/${id}`, { status, notes }),
+  marketingResult: (id: number, body: Partial<Result>) =>
+    req("POST", `/marketing/campaigns/${id}/results`, body),
   properties: () => req<Property[]>("GET", "/properties"),
   dashboard: () => req<Dashboard>("GET", "/dashboard"),
   setTarget: (pid: string, b: { arr_target_usd: number; monthly_conversions_target: number; notes?: string }) =>
@@ -275,7 +286,8 @@ export const api = {
   deleteTask: (id: number) => req("DELETE", `/tasks/${id}`),
 
   users: () => req<(User & { active?: number; last_login?: string | null; created_at?: string })[]>("GET", "/users"),
-  createUser: (b: { email: string; name: string; role: Role; password: string }) => req("POST", "/users", b),
+  createUser: (b: { email: string; name: string; role: Role; password: string; work_scope?: User["work_scope"] }) =>
+    req("POST", "/users", b),
   updateUser: (id: number, b: Partial<{ name: string; role: Role; active: boolean; password: string }>) =>
     req("PATCH", `/users/${id}`, b),
   deleteUser: (id: number) => req("DELETE", `/users/${id}`),
