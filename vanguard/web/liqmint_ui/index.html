@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LiqMint Tasks · Vanguard</title>
+<link rel="stylesheet" href="workspace.css">
+<script src="workspace.js" defer></script>
+<main>
+  <h1>LiqMint tasks</h1>
+  <p>Review and update the status of existing LiqMint tasks assigned to you. This page cannot assign work, create tasks, or send outreach.</p>
+  <p id="notice" role="status"></p>
+  <form id="login" hidden>
+    <label>Work email <input name="email" type="email" maxlength="254" autocomplete="username" required></label>
+    <label>Vanguard password <input name="password" type="password" maxlength="256" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+  <form id="change" hidden>
+    <h2>Set a personal password</h2>
+    <label>Initial password <input name="current" type="password" maxlength="256" autocomplete="current-password" required></label>
+    <label>New password <input name="new" type="password" minlength="14" maxlength="256" autocomplete="new-password" required></label>
+    <button>Change password and sign in again</button>
+  </form>
+  <button id="logout" type="button" hidden>Sign out</button>
+  <section id="tasks" aria-label="My assigned tasks" hidden></section>
+</main>
+</html>

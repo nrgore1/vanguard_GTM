@@ -1359,6 +1359,8 @@ def create_app() -> FastAPI:
     app.include_router(api)
     from .marketing import router as marketing_router
     app.include_router(marketing_router(store, signed_in_user, ResultIn))
+    from .liqmint import router as liqmint_router
+    app.include_router(liqmint_router(store))
 
     from ..api import app as machine_app  # the bearer-token machine API
     app.mount("/machine", machine_app)
