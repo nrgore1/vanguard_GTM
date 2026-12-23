@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeddingOS Marketing | Vanguard</title>
+<link rel="stylesheet" href="workspace.css"><script src="workspace.js" defer></script>
+<main><header><h1>WeddingOS marketing workspace</h1><button id="signout" hidden>Sign out</button></header>
+<p>Update your assigned tasks, log campaign results, and review partner follow-ups. Nothing here sends outreach.</p>
+<p id="message" aria-live="polite"></p>
+<form id="login">
+<label>Work email <input name="email" type="email" autocomplete="username" required></label>
+<label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+<button>Sign in</button></form>
+<form id="password-change" hidden>
+<h2>Set your personal password</h2>
+<p>Choose a new password of at least 14 characters, then sign in again.</p>
+<label>Current password <input name="current" type="password" autocomplete="current-password" maxlength="256" required></label>
+<label>New password <input name="new" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+<button>Change password and sign in again</button></form>
+<div id="dashboard"></div></main>
+</html>

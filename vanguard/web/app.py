@@ -25,6 +25,7 @@ from ..registry import get_properties, load_properties
 from ..store import now
 from .db import (CAMPAIGN_FIELDS, INTERACTION_FIELDS, PARTNER_FIELDS, RESULT_FIELDS, WebStore)
 from .security import hash_password, make_token, read_token, verify_password
+from .marketing_password import MARKETING_MARKER, account_password_version
 
 UI_DIST = Path(os.getenv("VANGUARD_UI_DIST", Path(__file__).resolve().parents[2] / "ui" / "dist"))
 
@@ -61,13 +62,23 @@ def valid_property(pid: str) -> str:
 # ------------------------------------------------------------------ auth
 def signed_in_user(authorization: str = Header(default="")) -> dict:
     token = authorization.removeprefix("Bearer ").strip()
-    data = read_token(token) if token else None
+    scoped_token = token.startswith(MARKETING_MARKER)
+    token = token.removeprefix(MARKETING_MARKER)
+    data = read_token(token, scoped=scoped_token) if token else None
     if not data:
         raise HTTPException(401, "not signed in")
     u = store().user(int(data["sub"]))
     if not u or not u["active"]:
         raise HTTPException(401, "account disabled")
-    return {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}
+    if scoped_token != (u["work_scope"] == "weddingos_marketing"):
+        raise HTTPException(401, "session scope no longer valid")
+    password_version = account_password_version(u)
+    if password_version is not None and data.get("password_version") != password_version:
+        raise HTTPException(401, "Sign in again to continue")
+    result = {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}
+    if password_version is not None:
+        result["change_required"] = password_version == 0
+    return result
 
 
 def current_user(u: dict = Depends(signed_in_user)) -> dict:
@@ -348,14 +359,20 @@ def login(body: Login, request: Request):
         raise HTTPException(429, "too many failed sign-ins - try again in 15 minutes")
     s = store()
     u = s.user_by_email(body.email)
-    if not u or not u["active"] or not verify_password(body.password, u["password_hash"]):
+    scoped = u is not None and u["work_scope"] == "weddingos_marketing"
+    stored = u["password_hash"] if u else ""
+    if not u or not u["active"] or scoped != stored.startswith(MARKETING_MARKER) or not verify_password(body.password, stored.removeprefix(MARKETING_MARKER)):
         _FAILS[key] = recent + [time.time()]
         raise HTTPException(401, "wrong email or password")
     _FAILS.pop(key, None)
     s.update("users", "id", u["id"], {"last_login": now()})
     s.audit(u["id"], "login", "user", u["id"])
-    return {"token": make_token(u["id"], u["role"]),
-            "user": {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}}
+    password_version = account_password_version(u)
+    result = {k: u[k] for k in ("id", "email", "name", "role", "work_scope")}
+    if password_version is not None:
+        result["change_required"] = password_version == 0
+    return {"token": (MARKETING_MARKER if scoped else "") + make_token(
+                u["id"],u["role"],scoped=scoped,password_version=password_version), "user": result}
 
 
 @api.get("/me")
@@ -376,7 +393,10 @@ def create_user(body: UserIn, a: dict = Depends(admin_user)):
         raise HTTPException(409, "email already registered")
     if body.work_scope != "portfolio" and body.role != "user":
         raise HTTPException(422, "scoped workspace seats must be team members")
-    uid = s.create_user(body.email, body.name, body.role, hash_password(body.password), body.work_scope)
+    stored = hash_password(body.password)
+    if body.work_scope == "weddingos_marketing":
+        stored = MARKETING_MARKER + stored
+    uid = s.create_user(body.email, body.name, body.role, stored, body.work_scope)
     s.audit(a["id"], "create", "user", uid, {"email": body.email, "role": body.role, "work_scope": body.work_scope})
     return {"id": uid}
 
@@ -395,7 +415,9 @@ def patch_user(uid: int, body: UserPatch, a: dict = Depends(admin_user)):
     if "active" in data:
         data["active"] = int(data["active"])
     if body.password:
-        data["password_hash"] = hash_password(body.password)
+        if account_password_version(target) is not None:
+            raise HTTPException(409, "Use the scoped Atmakosh password change or authorized account recovery")
+        data["password_hash"] = (MARKETING_MARKER if target["work_scope"] == "weddingos_marketing" else "") + hash_password(body.password)
     s.update("users", "id", uid, data)
     s.audit(a["id"], "update", "user", uid, {k: v for k, v in data.items() if k != "password_hash"})
     return {"ok": True}

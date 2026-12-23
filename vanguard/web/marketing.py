@@ -2,15 +2,14 @@
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..store import now
 from .db import METRICS, RESULT_FIELDS
+from .marketing_password import PasswordChange, REVIEWER, SCOPE, rotate
 
 PROPERTY = "weddingos"
-SCOPE = "weddingos_marketing"
-REVIEWER = "naren@atmakosh.com"
 ATMAKOSH = ("atmakosh", "weddingos", "jodibana", "jodiusa", "oratoplus", "memoire", "coffeebook")
 
 
@@ -23,10 +22,21 @@ class TaskUpdate(BaseModel):
 def router(store, signed_in_user, ResultIn):
     api = APIRouter(prefix="/api/marketing")
 
-    def member(u=Depends(signed_in_user)):
+    def scoped(u=Depends(signed_in_user)):
         if (u["role"], u["work_scope"]) != ("user", SCOPE):
             raise HTTPException(403, "WeddingOS marketing seat required")
         return u
+
+    def member(u=Depends(scoped)):
+        if u.get("change_required"):
+            raise HTTPException(403, "Change your password before opening the Atmakosh workspace")
+        return u
+
+    @api.post("/password")
+    def password_change(body: PasswordChange, request: Request, u=Depends(scoped)):
+        if request.headers.get("origin") != "https://gtm.vireoka.com":
+            raise HTTPException(403, "Request origin rejected")
+        return rotate(store(), u, body)
 
     @api.get("/workspace")
     def workspace(u=Depends(member)):

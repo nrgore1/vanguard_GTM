@@ -56,18 +56,26 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def make_token(user_id: int, role: str, ttl: int = TOKEN_TTL_SECONDS) -> str:
+def _session_secret(scoped: bool) -> bytes:
+    return hmac.digest(_secret(), b"weddingos-marketing-session-v1", "sha256") if scoped else _secret()
+
+
+def make_token(user_id: int, role: str, ttl: int = TOKEN_TTL_SECONDS, *,
+               scoped: bool = False, password_version: int | None = None) -> str:
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
     now = int(time.time())
-    payload = _b64(json.dumps({"sub": str(user_id), "role": role, "iat": now, "exp": now + ttl}).encode())
-    sig = _b64(hmac.new(_secret(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+    claims = {"sub": str(user_id), "role": role, "iat": now, "exp": now + ttl}
+    if password_version is not None:
+        claims["password_version"] = password_version
+    payload = _b64(json.dumps(claims).encode())
+    sig = _b64(hmac.new(_session_secret(scoped), f"{header}.{payload}".encode(), hashlib.sha256).digest())
     return f"{header}.{payload}.{sig}"
 
 
-def read_token(token: str) -> dict | None:
+def read_token(token: str, *, scoped: bool = False) -> dict | None:
     try:
         header, payload, sig = token.split(".")
-        expected = _b64(hmac.new(_secret(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+        expected = _b64(hmac.new(_session_secret(scoped), f"{header}.{payload}".encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, expected):
             return None
         if json.loads(_unb64(header)).get("alg") != "HS256":

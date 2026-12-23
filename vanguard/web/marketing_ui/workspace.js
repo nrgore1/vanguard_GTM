@@ -1,6 +1,7 @@
 "use strict";
 const login = document.querySelector("#login"), dashboard = document.querySelector("#dashboard"),
-  note = document.querySelector("#message"), signout = document.querySelector("#signout");
+  note = document.querySelector("#message"), signout = document.querySelector("#signout"),
+  change = document.querySelector("#password-change");
 let token, person;
 const el = (tag, value = "") => Object.assign(document.createElement(tag), {textContent: value});
 function field(form, label, input, name) {
@@ -8,14 +9,19 @@ function field(form, label, input, name) {
   node.append(input); form.append(node); return input;
 }
 function clear() {
-  token = person = null; login.hidden = false; signout.hidden = true; dashboard.replaceChildren();
+  token = person = null; login.hidden = false; signout.hidden = true;
+  change.hidden = true; change.reset(); dashboard.replaceChildren();
 }
 async function api(path, method = "GET", data) {
   const headers = {"Content-Type": "application/json"};
   if (token) headers.Authorization = "Bearer " + token;
   const response = await fetch("/api" + path, {method, headers, body: data === undefined ? undefined : JSON.stringify(data), cache: "no-store"});
   if (response.status === 401) clear();
-  if (!response.ok) throw Error(response.status === 401 ? "Sign-in failed or expired." : "Request could not be completed (" + response.status + ").");
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => ({}))).detail;
+    throw Error(response.status === 401 ? "Sign-in failed or expired." : typeof detail === "string"
+      ? detail : "Request could not be completed (" + response.status + ").");
+  }
   return response.json();
 }
 async function load() {
@@ -83,8 +89,21 @@ login.onsubmit = async event => {
     const result = await api("/auth/login", "POST", Object.fromEntries(new FormData(login)));
     if (result.user.work_scope !== "weddingos_marketing") throw Error("A WeddingOS marketing seat is required.");
     token = result.token; person = result.user.name;
-    await load(); login.hidden = true; signout.hidden = false;
+    if (result.user.change_required) {
+      login.hidden = true; signout.hidden = false; change.hidden = false;
+      change.elements.current.focus();
+    } else { await load(); login.hidden = true; signout.hidden = false; }
   } catch (err) { clear(); note.textContent = err.message; }
   finally { button.disabled = false; login.reset(); }
+};
+change.onsubmit = async event => {
+  event.preventDefault(); note.textContent = "";
+  const button = change.querySelector("button"); button.disabled = true;
+  try {
+    await api("/marketing/password", "POST", Object.fromEntries(new FormData(change)));
+    clear(); note.textContent = "Password changed. Sign in with your new password.";
+    login.elements.email.focus();
+  } catch (err) { note.textContent = err.message; }
+  finally { button.disabled = false; change.reset(); }
 };
 signout.onclick = () => { clear(); note.textContent = "Signed out."; };

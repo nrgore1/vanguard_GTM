@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 MIGRATIONS = {
-    "users": [("work_scope", "TEXT NOT NULL DEFAULT 'portfolio'")],
+    "users": [("work_scope", "TEXT NOT NULL DEFAULT 'portfolio'"),
+              ("marketing_password_version", "INTEGER NOT NULL DEFAULT 0")],
     "tasks": [("assignee_id", "INTEGER"), ("due_date", "TEXT"), ("updated_at", "TEXT"), ("notes", "TEXT")],
     "partners": [("category", "TEXT"), ("is_segment", "INTEGER DEFAULT 0"), ("priority_score", "INTEGER"),
                  ("priority", "TEXT"), ("factors", "TEXT"), ("rationale", "TEXT"), ("deal_structure", "TEXT"),

@@ -92,8 +92,29 @@ def test_company_review_is_atmakosh_only_and_founder_retains_portfolio(tmp_path,
         ids=[s.insert("campaigns",dict(property_id=prop,owner_id=uid,name=prop))
              for prop in ("weddingos","jodibana","liqmint")]
         atmakosh=login("naren@atmakosh.com")
+        assert c.get("/api/me",headers=atmakosh).json()["change_required"]
+        assert c.get("/api/marketing/workspace",headers=atmakosh).status_code==403
+        assert c.get("/api/properties",headers=atmakosh).status_code==403
+        assert c.post(f"/api/marketing/campaigns/{ids[0]}/results",headers=atmakosh,
+                      json={"date":"2026-12-15","signups":1}).status_code==403
+        from vanguard.web.security import make_token
+        legacy={"Authorization":"Bearer wos-marketing:"+make_token(answer.json()["id"],"user",scoped=True)}
+        assert c.get("/api/marketing/workspace",headers=legacy).status_code==401
+        target="/api/marketing/password"
+        changed="synthetic-new-personal-password"
+        assert c.post(target,headers=atmakosh,json={"current":password,"new":changed}).status_code==403
+        rotation=atmakosh | {"Origin":"https://gtm.vireoka.com"}
+        assert c.post(target,headers=rotation,json={"current":password,"new":password}).status_code==422
+        assert c.post(target,headers=rotation,json={"current":"incorrect","new":changed}).status_code==422
+        assert c.post(target,headers=rotation,json={"current":password,"new":changed}).status_code==200
+        assert c.get("/api/marketing/workspace",headers=atmakosh).status_code==401
+        assert c.post("/api/auth/login",json={"email":"naren@atmakosh.com","password":password}).status_code==401
+        r=c.post("/api/auth/login",json={"email":"naren@atmakosh.com","password":changed})
+        assert r.status_code==200 and not r.json()["user"]["change_required"]
+        atmakosh={"Authorization":"Bearer "+r.json()["token"]}
         workspace=c.get("/api/marketing/workspace",headers=atmakosh).json()
         assert workspace["read_only"] and {r["id"] for r in workspace["campaigns"]}==set(ids[:2])
         assert c.get("/api/properties",headers=atmakosh).status_code==403
+        assert c.get("/api/liqmint/tasks",headers=atmakosh).status_code==401
         assert c.post(f"/api/marketing/campaigns/{ids[0]}/results",headers=atmakosh,
                       json={"date":"2026-12-15","signups":1}).status_code==403
