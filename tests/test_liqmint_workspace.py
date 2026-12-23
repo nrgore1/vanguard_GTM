@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from vanguard.web import app as webapp
 from vanguard.web.db import WebStore
-from vanguard.web.liqmint import COOKIE, provision
+from vanguard.web.liqmint import COOKIE, REVIEWER, provision
 from vanguard.web.security import hash_password
 
 
@@ -63,6 +63,38 @@ def test_liqmint_linked_seats_are_isolated_and_only_update_existing_tasks(tmp_pa
         assert c.cookies.get(COOKIE) is None
         assert c.post("/api/auth/login",json={"email":"admin@example.com","password":password}).json()["user"]["id"] == admin_id
     assert s.q("SELECT rowid,assignee_id,property_id,task_id FROM tasks ORDER BY rowid") == before
+
+
+def test_company_reviewer_and_hard_hold(tmp_path, monkeypatch):
+    monkeypatch.setenv("VANGUARD_DATABASE_URL", "")
+    s = WebStore(tmp_path/"company.db")
+    monkeypatch.setattr(webapp, "_store", s)
+    password = "synthetic-first-password"
+    reviewer, _ = provision(s, REVIEWER, password)
+    ray, _ = provision(s, "liqmint.ray", password)
+    locked = s.insert("tasks",dict(run_id="manual",property_id="liqmint-institutional",task_id="LQI-M001",
+                                  day=1,body="{}",status="Blocked",assignee_id=ray))
+    s.insert("tasks",dict(run_id="manual",property_id="weddingos",task_id="WOS-001",
+                          day=1,body="{}",assignee_id=ray))
+    for prop in ("vireoka","liqmint","weddingos"):
+        s.insert("campaigns",dict(property_id=prop,name=prop,owner_id=reviewer))
+    origin="https://gtm.vireoka.com"
+    for email in (REVIEWER,"ray@vireoka.com"):
+        with TestClient(webapp.create_app(),base_url=origin,headers={"Origin":origin}) as c:
+            assert c.post("/api/liqmint/login",json={"email":email,"password":password}).json()["change_required"]
+            new=password+"-rotated"
+            assert c.post("/api/liqmint/password",json={"current":password,"new":new}).status_code==200
+            assert c.post("/api/liqmint/login",json={"email":email,"password":new}).status_code==200
+            rows=c.get("/api/liqmint/tasks").json()["tasks"]
+            assert len(rows)==1 and rows[0]["locked"] and not rows[0]["can_update"]
+            assert c.patch(f"/api/liqmint/tasks/{locked}",json={"status":"Done"}).status_code==(403 if email==REVIEWER else 423)
+            d=c.get("/api/liqmint/company")
+            if email==REVIEWER:
+                assert {x["property_id"] for x in d.json()["campaigns"]}=={"vireoka","liqmint"}
+            else:
+                assert d.status_code==403
+            assert c.get("/api/marketing/workspace").status_code==401
+            assert c.get("/api/founder").status_code in (401,404)
 
 
 @pytest.mark.parametrize("identity,email",[

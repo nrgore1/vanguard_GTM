@@ -43,7 +43,7 @@ export default function Login() {
           <p className="mb-6 mt-1 text-sm text-muted">Use the account your admin created for you.</p>
           <ErrorNote error={error} />
           <div className="space-y-4">
-            <Field label="Email"><Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@vireoka.com" /></Field>
+            <Field label="Email or founder username"><Input type="text" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@vireoka.com or founder" /></Field>
             <Field label="Password"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
             <Button variant="primary" type="submit" loading={busy} className="w-full" icon={<Lock size={15} />}>Sign in <ArrowRight size={15} /></Button>
           </div>

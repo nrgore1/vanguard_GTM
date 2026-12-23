@@ -27,6 +27,9 @@ TEAM = {
     "Liqmint_anchit": ("Anchit Srivastava", "anchit@ekasmi.com"),
 }
 INSTITUTIONAL_ONLY = frozenset({"liqmint_Navaz", "Liqmint_anchit"})
+REVIEWER = "naren@vireoka.com"
+HOLD_IDS = ("LQI-M001", "LQR-M001")
+IDENTITIES = {**TEAM, REVIEWER: ("Narendra Gore", REVIEWER)}
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS liqmint_seats (user_id BIGINT PRIMARY KEY, agentvire_id TEXT UNIQUE NOT NULL, change_required INTEGER NOT NULL DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS liqmint_sessions (token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL, expires_at BIGINT NOT NULL)",
@@ -45,7 +48,7 @@ def hash_token(token):
 
 def provision(store, identity, password):
     """Idempotent trusted operator path; does not assign or create tasks."""
-    name, email = TEAM[identity]
+    name, email = IDENTITIES[identity]
     stored = MARKER + hash_password(password)
     with store.conn() as conn:
         install(conn)
@@ -109,7 +112,7 @@ def router(store):
                 "JOIN liqmint_seats l ON l.user_id=u.id "
                 "WHERE ss.token_hash=? AND ss.expires_at>? AND u.active=1 AND u.role='user' AND u.work_scope=?",
                 (hash_token(raw), int(time.time()), SCOPE)).fetchone()
-        if not u or u["agentvire_id"] not in TEAM or not u["password_hash"].startswith(MARKER):
+        if not u or u["agentvire_id"] not in IDENTITIES or not u["password_hash"].startswith(MARKER):
             raise HTTPException(401, "Sign in to your LiqMint workspace")
         return u
 
@@ -139,7 +142,7 @@ def router(store):
         guard(request)
         response.headers["Cache-Control"] = "no-store"
         email = body.email.casefold().strip()
-        if email not in {e for _, e in TEAM.values()}:
+        if email not in {e for _, e in IDENTITIES.values()}:
             raise HTTPException(401, "Invalid LiqMint credentials")
         s = store()
         stamp = int(time.time())
@@ -171,7 +174,8 @@ def router(store):
     @api.get(prefix + "/session")
     def state(response: Response, u=Depends(session)):
         response.headers["Cache-Control"] = "no-store"
-        return {"name": u["name"], "change_required": bool(u["change_required"])}
+        return {"name": u["name"], "change_required": bool(u["change_required"]),
+                "company_reviewer": u["agentvire_id"] == REVIEWER}
 
     @api.post(prefix + "/password")
     def change(body: PasswordChange, request: Request, response: Response, u=Depends(session)):
@@ -200,20 +204,42 @@ def router(store):
     @api.get(prefix + "/tasks")
     def tasks(response: Response,u=Depends(member)):
         response.headers["Cache-Control"] = "no-store"
+        reviewer = u["agentvire_id"] == REVIEWER
+        where, args = (("property_id IN ('liqmint','liqmint-institutional') AND "
+                        "assignee_id IN (SELECT id FROM users WHERE active=1 AND work_scope='liqmint_tasks') "
+                        "AND (run_id='manual' OR run_id=(SELECT id FROM runs ORDER BY created_at DESC,rowid DESC LIMIT 1))", ())
+                       if reviewer else (task_filter, (int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"])))
         rows = store().q(
-            "SELECT rowid AS id,task_id,property_id,status,priority,due_date,body FROM tasks WHERE "+task_filter+
-            " ORDER BY due_date IS NULL,due_date,priority,rowid", (int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"]))
+            "SELECT rowid AS id,task_id,property_id,status,priority,due_date,body FROM tasks WHERE "+where+
+            " ORDER BY due_date IS NULL,due_date,priority,rowid", args)
         for row in rows:
             row["description"] = json.loads(row.pop("body")).get("description","")
+            row["locked"] = row["task_id"] in HOLD_IDS
+            row["can_update"] = not reviewer and not row["locked"]
         return {"tasks":rows}
+
+    @api.get(prefix + "/company")
+    def company(response: Response,u=Depends(member)):
+        if u["agentvire_id"] != REVIEWER:
+            raise HTTPException(403, "Vireoka company reviewer required")
+        response.headers["Cache-Control"] = "no-store"
+        return {"company": "Vireoka", "campaigns": store().q(
+            "SELECT id,property_id,name,status FROM campaigns "
+            "WHERE property_id IN ('vireoka','liqmint','liqmint-institutional') ORDER BY property_id,id LIMIT 200")}
 
     @api.patch(prefix + "/tasks/{tid}")
     def update(tid: int,body: TaskUpdate,request: Request,u=Depends(member)):
         guard(request)
+        if u["agentvire_id"] == REVIEWER:
+            raise HTTPException(403, "The LiqMint review workspace is read-only")
         with store().conn() as conn:
-            changed = conn.execute("UPDATE tasks SET status=?,updated_at=? WHERE rowid=? AND "+task_filter,
-                                   (body.status,now(),tid,int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"])).rowcount
+            params = (tid,int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"])
+            changed = conn.execute("UPDATE tasks SET status=?,updated_at=? WHERE rowid=? AND "+task_filter+
+                                   " AND task_id NOT IN (?,?)", (body.status,now(),*params,*HOLD_IDS)).rowcount
             if not changed:
+                task = conn.execute("SELECT task_id FROM tasks WHERE rowid=? AND "+task_filter,params).fetchone()
+                if task and task["task_id"] in HOLD_IDS:
+                    raise HTTPException(423,"Outreach is locked pending explicit owner approval")
                 raise HTTPException(404,"Assigned current task not found")
             conn.execute("INSERT INTO audit_log(at,user_id,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?)",
                          (now(),u["id"],"update","task",str(tid),json.dumps({"status":body.status,"scope":SCOPE})))

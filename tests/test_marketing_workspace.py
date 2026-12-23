@@ -70,3 +70,30 @@ def test_scoped_seat_can_only_work_its_own_weddingos_records(tmp_path, monkeypat
     assert workspace["campaigns"][0]["spend_usd"] == 15.50
     assert client.patch(f"/api/users/{uid}", json={"active": False}, headers=admin).status_code == 200
     assert client.get("/api/marketing/workspace", headers=headers).status_code == 401
+
+
+def test_company_review_is_atmakosh_only_and_founder_retains_portfolio(tmp_path, monkeypatch):
+    monkeypatch.setenv("VANGUARD_JWT_SECRET","synthetic-company-test")
+    monkeypatch.setenv("VANGUARD_DATABASE_URL","")
+    s=WebStore(tmp_path/"company.db")
+    monkeypatch.setattr(webapp,"_store",s)
+    password="synthetic-company-password"
+    uid=s.create_user("founder","Founder","admin",hash_password(password))
+    with TestClient(webapp.create_app()) as c:
+        def login(email):
+            r=c.post("/api/auth/login",json={"email":email,"password":password})
+            assert r.status_code==200
+            return {"Authorization":"Bearer "+r.json()["token"]}
+        founder=login("founder")
+        assert c.get("/api/properties",headers=founder).status_code==200
+        answer=c.post("/api/users",headers=founder,json=dict(email="naren@atmakosh.com",name="Reviewer",
+                      password=password,role="user",work_scope="weddingos_marketing"))
+        assert answer.status_code==201
+        ids=[s.insert("campaigns",dict(property_id=prop,owner_id=uid,name=prop))
+             for prop in ("weddingos","jodibana","liqmint")]
+        atmakosh=login("naren@atmakosh.com")
+        workspace=c.get("/api/marketing/workspace",headers=atmakosh).json()
+        assert workspace["read_only"] and {r["id"] for r in workspace["campaigns"]}==set(ids[:2])
+        assert c.get("/api/properties",headers=atmakosh).status_code==403
+        assert c.post(f"/api/marketing/campaigns/{ids[0]}/results",headers=atmakosh,
+                      json={"date":"2026-12-15","signups":1}).status_code==403

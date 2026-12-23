@@ -20,6 +20,11 @@ function render(rows){
     title.textContent=task.task_id+" · "+task.description;
     const meta=document.createElement("p");
     meta.textContent=(task.property_id==="liqmint"?"LiqMint Individual":"LiqMint Institutional")+" · "+(task.priority||"No priority")+" · "+(task.due_date?"Due "+task.due_date:"No due date");
+    if(!task.can_update){
+      const message=document.createElement("p");
+      message.textContent=task.status+(task.locked?" · Locked pending explicit outreach approval":" · Review only");
+      article.append(title,meta,message);root.append(article);continue;
+    }
     const label=document.createElement("label");label.textContent="Status ";
     const select=document.createElement("select");select.setAttribute("aria-label","Status for "+task.task_id);
     for(const status of statuses)select.add(new Option(status,status,status===task.status,status===task.status));
@@ -41,6 +46,13 @@ async function show(){
     if(session.change_required){el("change").hidden=false;return;}
     el("tasks").hidden=false;
     render((await api("tasks")).tasks);
+    if(session.company_reviewer){
+      const data=await api("company");
+      const box=document.createElement("section"),title=document.createElement("h2");
+      title.textContent="Vireoka campaigns · review only";box.append(title);
+      for(const c of data.campaigns){const p=document.createElement("p");p.textContent=c.name+" · "+c.status;box.append(p);}
+      el("tasks").append(box);
+    }
   }catch(e){
     if(e.status===401)el("login").hidden=false;
     else notice(e.message);
