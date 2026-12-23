@@ -4,10 +4,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LiqMint Tasks · Vanguard</title>
 <link rel="stylesheet" href="workspace.css">
-<script src="workspace.js" defer></script>
+<script src="workspace.js?v=workspace-nav-1" defer></script>
+<link rel="stylesheet" href="/assets/vanguard-workspaces-v1.css">
+<script src="/assets/vanguard-workspaces-v1.js" defer></script>
+<body class="vg-company-shell">
 <main>
-  <h1>LiqMint tasks</h1>
-  <p>Review and update the status of existing LiqMint tasks assigned to you. This page cannot assign work, create tasks, or send outreach.</p>
+  <header><h1>LiqMint tasks</h1><button id="logout" type="button" hidden>Sign out</button></header>
+  <p>Sign in with your Vireoka reviewer or LiqMint team account. Team members can update their own tasks; reviewer access is read-only. This workspace cannot send outreach.</p>
   <p id="notice" role="status"></p>
   <form id="login" hidden>
     <label>Work email <input name="email" type="email" maxlength="254" autocomplete="username" required></label>
@@ -20,7 +23,7 @@
     <label>New password <input name="new" type="password" minlength="14" maxlength="256" autocomplete="new-password" required></label>
     <button>Change password and sign in again</button>
   </form>
-  <button id="logout" type="button" hidden>Sign out</button>
   <section id="tasks" aria-label="My assigned tasks" hidden></section>
 </main>
+</body>
 </html>
