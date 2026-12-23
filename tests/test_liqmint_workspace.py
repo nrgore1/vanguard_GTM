@@ -63,3 +63,33 @@ def test_liqmint_linked_seats_are_isolated_and_only_update_existing_tasks(tmp_pa
         assert c.cookies.get(COOKIE) is None
         assert c.post("/api/auth/login",json={"email":"admin@example.com","password":password}).json()["user"]["id"] == admin_id
     assert s.q("SELECT rowid,assignee_id,property_id,task_id FROM tasks ORDER BY rowid") == before
+
+
+@pytest.mark.parametrize("identity,email",[
+    ("liqmint_Navaz","dev.mzafar@gmail.com"),
+    ("Liqmint_anchit","anchit@ekasmi.com"),
+])
+def test_institutional_seat_cannot_read_or_change_individual_tasks(tmp_path, monkeypatch,identity,email):
+    monkeypatch.setenv("VANGUARD_DATABASE_URL","")
+    s = WebStore(tmp_path/"test.db")
+    monkeypatch.setattr(webapp,"_store",s)
+    pw="synthetic-initial-password"
+    new="synthetic-new-password"
+    uid,created=provision(s,identity,pw)
+    assert created
+    ids={}
+    for prop in ("liqmint","liqmint-institutional","weddingos"):
+        ids[prop]=s.insert("tasks",dict(run_id="manual",property_id=prop,task_id="Q-"+prop,day=1,status="Not started",
+                                     body=json.dumps({"description":"Scope test"}),assignee_id=uid))
+    origin="https://gtm.vireoka.com"
+    headers={"Origin":origin}
+    with TestClient(webapp.create_app(),base_url=origin) as client:
+        credentials={"email":email,"password":pw}
+        assert client.post("/api/liqmint/login",json=credentials,headers=headers).json()["change_required"]
+        assert client.post("/api/liqmint/password",json={"current":pw,"new":new},headers=headers).status_code==200
+        assert not client.post("/api/liqmint/login",json=dict(credentials,password=new),headers=headers).json()["change_required"]
+        assert [r["id"] for r in client.get("/api/liqmint/tasks").json()["tasks"]]==[ids["liqmint-institutional"]]
+        assert client.patch(f"/api/liqmint/tasks/{ids['liqmint']}",json={"status":"Done"},headers=headers).status_code==404
+        assert client.patch(f"/api/liqmint/tasks/{ids['weddingos']}",json={"status":"Done"},headers=headers).status_code==404
+        assert client.patch(f"/api/liqmint/tasks/{ids['liqmint-institutional']}",json={"status":"Done"},headers=headers).status_code==200
+        assert client.get("/api/tasks").status_code==401

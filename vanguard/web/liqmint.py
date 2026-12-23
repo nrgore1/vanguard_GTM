@@ -23,7 +23,10 @@ TEAM = {
     "liqmint.amit": ("Amit", "amit@vireoka.com"),
     "liqmint.ray": ("Ray", "ray@vireoka.com"),
     "liqmint.myron": ("Myron", "myron@vireoka.com"),
+    "liqmint_Navaz": ("Navaz Pathan", "dev.mzafar@gmail.com"),
+    "Liqmint_anchit": ("Anchit Srivastava", "anchit@ekasmi.com"),
 }
+INSTITUTIONAL_ONLY = frozenset({"liqmint_Navaz", "Liqmint_anchit"})
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS liqmint_seats (user_id BIGINT PRIMARY KEY, agentvire_id TEXT UNIQUE NOT NULL, change_required INTEGER NOT NULL DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS liqmint_sessions (token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL, expires_at BIGINT NOT NULL)",
@@ -85,7 +88,7 @@ class TaskUpdate(BaseModel):
 def router(store):
     api = APIRouter()
     prefix = "/api/liqmint"
-    task_filter = ("property_id IN ('liqmint','liqmint-institutional') AND assignee_id=? AND "
+    task_filter = ("(property_id='liqmint-institutional' OR (?=0 AND property_id='liqmint')) AND assignee_id=? AND "
                    "(run_id='manual' OR run_id=(SELECT id FROM runs ORDER BY created_at DESC,rowid DESC LIMIT 1))")
 
     def guard(request):
@@ -106,7 +109,7 @@ def router(store):
                 "JOIN liqmint_seats l ON l.user_id=u.id "
                 "WHERE ss.token_hash=? AND ss.expires_at>? AND u.active=1 AND u.role='user' AND u.work_scope=?",
                 (hash_token(raw), int(time.time()), SCOPE)).fetchone()
-        if not u or not u["password_hash"].startswith(MARKER):
+        if not u or u["agentvire_id"] not in TEAM or not u["password_hash"].startswith(MARKER):
             raise HTTPException(401, "Sign in to your LiqMint workspace")
         return u
 
@@ -199,7 +202,7 @@ def router(store):
         response.headers["Cache-Control"] = "no-store"
         rows = store().q(
             "SELECT rowid AS id,task_id,property_id,status,priority,due_date,body FROM tasks WHERE "+task_filter+
-            " ORDER BY due_date IS NULL,due_date,priority,rowid", (u["id"],))
+            " ORDER BY due_date IS NULL,due_date,priority,rowid", (int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"]))
         for row in rows:
             row["description"] = json.loads(row.pop("body")).get("description","")
         return {"tasks":rows}
@@ -209,7 +212,7 @@ def router(store):
         guard(request)
         with store().conn() as conn:
             changed = conn.execute("UPDATE tasks SET status=?,updated_at=? WHERE rowid=? AND "+task_filter,
-                                   (body.status,now(),tid,u["id"])).rowcount
+                                   (body.status,now(),tid,int(u["agentvire_id"] in INSTITUTIONAL_ONLY),u["id"])).rowcount
             if not changed:
                 raise HTTPException(404,"Assigned current task not found")
             conn.execute("INSERT INTO audit_log(at,user_id,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?)",
